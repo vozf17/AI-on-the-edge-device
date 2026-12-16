@@ -5,6 +5,9 @@
 #include "string.h"
 #include "esp_log.h"
 #include <esp_timer.h>
+#include <atomic>
+#include <sys/time.h>
+#include "ClockRoundScheduler.h"
 
 #include <iomanip>
 #include <sstream>
@@ -49,6 +52,9 @@ bool flowisrunning = false;
 
 long auto_interval = 0;
 bool autostartIsEnabled = false;
+// Separate wakeup for clock mode, so manual commands do not abort camera/AI delays.
+static std::atomic<bool> clockAlignedMode{false};
+static std::atomic<bool> clockAlignedWaiting{false};
 
 int countRounds = 0;
 bool isPlannedReboot = false;
@@ -412,6 +418,17 @@ esp_err_t handler_stream(httpd_req_t *req)
     return ESP_OK;
 }
 
+static void requestFlowStart()
+{
+    if (clockAlignedMode.load()) {
+        if (clockAlignedWaiting.load() && xHandletask_autodoFlow != NULL) {
+            xTaskNotifyGive(xHandletask_autodoFlow);
+        }
+    } else {
+        xTaskAbortDelay(xHandletask_autodoFlow); // Original relative-timer behavior
+    }
+}
+
 esp_err_t handler_flow_start(httpd_req_t *req)
 {
 #ifdef DEBUG_DETAIL_ON
@@ -424,7 +441,7 @@ esp_err_t handler_flow_start(httpd_req_t *req)
 
     if (autostartIsEnabled)
     {
-        xTaskAbortDelay(xHandletask_autodoFlow); // Delay will be aborted if task is in blocked (waiting) state. If task is already running, no action
+        requestFlowStart();
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Flow start triggered by REST API /flow_start");
         const char *resp_str = "The flow is going to be started immediately or is already running";
         httpd_resp_send(req, resp_str, HTTPD_RESP_USE_STRLEN);
@@ -453,7 +470,7 @@ esp_err_t MQTTCtrlFlowStart(std::string _topic)
 
     if (autostartIsEnabled)
     {
-        xTaskAbortDelay(xHandletask_autodoFlow); // Delay will be aborted if task is in blocked (waiting) state. If task is already running, no action
+        requestFlowStart();
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Flow start triggered by MQTT topic " + _topic);
     }
     else
@@ -1646,6 +1663,54 @@ esp_err_t handler_prevalue(httpd_req_t *req)
     return ESP_OK;
 }
 
+// Re-read wall time at least once per second; a long monotonic sleep would
+// otherwise miss NTP corrections. No historical rounds are replayed.
+static void waitForClockAlignedRound(ClockRoundScheduler &schedule)
+{
+    schedule.beginWait();
+    ulTaskNotifyTake(pdTRUE, 0); // Discard a stale request from a previous round.
+    clockAlignedWaiting.store(true);
+    if (countRounds == 0) {
+        flowctrl.setActStatus("Waiting for next clock-aligned round");
+    }
+    bool warned = false;
+    while (true) {
+        if (!getTimeIsSet()) {
+            schedule.beginWait();
+            if (!warned) {
+                LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Clock-aligned timer: waiting for valid system time (NTP)");
+                flowctrl.setActStatus("Waiting for valid system time");
+                warned = true;
+            }
+            // Do not digitize with a 1970 timestamp (would corrupt rate calculation).
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+            continue;
+        }
+
+        if (warned) {
+            flowctrl.setActStatus("Waiting for next clock-aligned round");
+            warned = false;
+        }
+        struct timeval tv;
+        gettimeofday(&tv, nullptr);
+        const int64_t nowMs = static_cast<int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+        if (schedule.poll(nowMs)) {
+            clockAlignedWaiting.store(false);
+            return;
+        }
+
+        // A short sleep also limits sensitivity to NTP time steps.
+        const int64_t remaining = schedule.nextBoundaryMs() - nowMs;
+        const uint32_t delayMs = static_cast<uint32_t>(remaining > 1000 ? 1000 : (remaining > 0 ? remaining : 1));
+        const TickType_t ticks = pdMS_TO_TICKS(delayMs);
+        if (ulTaskNotifyTake(pdTRUE, ticks > 0 ? ticks : 1) != 0 && getTimeIsSet()) {
+            // Manual rounds are allowed, but do not move the clock schedule.
+            clockAlignedWaiting.store(false);
+            return;
+        }
+    }
+}
+
 void task_autodoFlow(void *pvParameter)
 {
     int64_t fr_start, fr_delta_ms;
@@ -1665,6 +1730,18 @@ void task_autodoFlow(void *pvParameter)
     doInit();
 
     flowctrl.setAutoStartInterval(auto_interval);
+    const bool requestedClockMode = flowctrl.getSynchronizeToClock();
+    const bool useClockMode = requestedClockMode && auto_interval >= 60000;
+    clockAlignedMode.store(useClockMode);
+    ClockRoundScheduler clockSchedule(useClockMode ? auto_interval : 60000,
+                                      flowctrl.getTimeOffsetSeconds() * 1000);
+    if (useClockMode) {
+        LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Clock-aligned timer enabled: interval " +
+                            std::to_string(auto_interval / 1000.0) + " s, offset " +
+                            std::to_string(flowctrl.getTimeOffsetSeconds()) + " s");
+    } else if (requestedClockMode) {
+        LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Clock-aligned timer requires interval >= 1 minute; using original timer");
+    }
     autostartIsEnabled = flowctrl.getIsAutoStart();
 
     if (isSetupModusActive())
@@ -1687,6 +1764,10 @@ void task_autodoFlow(void *pvParameter)
 
     while (autostartIsEnabled)
     {
+        if (useClockMode) {
+            // First and subsequent automatic rounds start at the next clock boundary.
+            waitForClockAlignedRound(clockSchedule);
+        }
         LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "----------------------------------------------------------------"); // Clear separation between runs
         time_t roundStartTime = getUpTime();
 
@@ -1743,7 +1824,7 @@ void task_autodoFlow(void *pvParameter)
 
         fr_delta_ms = (esp_timer_get_time() - fr_start) / 1000;
 
-        if (auto_interval > fr_delta_ms)
+        if (!useClockMode && auto_interval > fr_delta_ms)
         {
             const TickType_t xDelay = (auto_interval - fr_delta_ms) / portTICK_PERIOD_MS;
             ESP_LOGD(TAG, "Autoflow: sleep for: %ldms", (long)xDelay);

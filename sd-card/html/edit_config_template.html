@@ -1999,6 +1999,28 @@
             <td>$TOOLTIP_AutoTimer_Interval</td>
         </tr>
 
+        <tr>
+            <td class="indent1">
+                <class id="AutoTimer_SynchronizeToClock_text" style="color:black;">Synchronize to Clock</class>
+            </td>
+            <td>
+                <select id="AutoTimer_SynchronizeToClock_value1">
+                    <option value="true">enabled (true)</option>
+                    <option value="false" selected>disabled (false)</option>
+                </select>
+            </td>
+            <td>$TOOLTIP_AutoTimer_SynchronizeToClock</td>
+        </tr>
+        <tr>
+            <td class="indent1">
+                <class id="AutoTimer_TimeOffsetSeconds_text" style="color:black;">Time Offset Seconds</class>
+            </td>
+            <td>
+                <input required type="number" id="AutoTimer_TimeOffsetSeconds_value1" value="0" min="0" max="59" step="1">Seconds
+            </td>
+            <td>$TOOLTIP_AutoTimer_TimeOffsetSeconds</td>
+        </tr>
+
         <!------------- Data Logging ------------------>
         <tr style="border-bottom: 2px solid lightgray;">
             <td colspan="3" style="padding-left: 0px; padding-bottom: 3px;"><h4>Data Logging</h4></td>
@@ -2431,6 +2453,8 @@ function UpdateInput() {
 
     //WriteParameter(param, category, "AutoTimer", "AutoStart", false);	
     WriteParameter(param, category, "AutoTimer", "Interval", false);
+    WriteParameter(param, category, "AutoTimer", "SynchronizeToClock", false);
+    WriteParameter(param, category, "AutoTimer", "TimeOffsetSeconds", false);
 
     WriteParameter(param, category, "DataLogging", "DataLogActive", false);	
     WriteParameter(param, category, "DataLogging", "DataFilesRetention", false);	
@@ -2607,6 +2631,8 @@ function ReadParameterAll() {
 
     //ReadParameter(param, "AutoTimer", "AutoStart", false);
     ReadParameter(param, "AutoTimer", "Interval", false);
+    ReadParameter(param, "AutoTimer", "SynchronizeToClock", false);
+    ReadParameter(param, "AutoTimer", "TimeOffsetSeconds", false);
     
     ReadParameter(param, "DataLogging", "DataLogActive", false);
     ReadParameter(param, "DataLogging", "DataFilesRetention", false);

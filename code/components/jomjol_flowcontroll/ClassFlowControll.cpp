@@ -6,6 +6,7 @@
 #include "freertos/task.h"
 
 #include <sys/stat.h>
+#include <cstdlib>
 
 #ifdef __cplusplus
 extern "C" {
@@ -315,6 +316,9 @@ void ClassFlowControll::InitFlow(std::string config)
     
     string line;
     flowpostprocessing = NULL;
+    // Existing configurations keep the original relative timer.
+    SynchronizeToClock = false;
+    TimeOffsetSeconds = 0;
 
     ClassFlow* cfc;
     FILE* pFile;
@@ -571,8 +575,26 @@ bool ClassFlowControll::ReadParameter(FILE* pfile, string& aktparamgraph)
         return false;
     }
 
+    const bool autoTimerSection = toUpper(aktparamgraph) == "[AUTOTIMER]";
     while (this->getNextLine(pfile, &aktparamgraph) && !this->isNewParagraph(aktparamgraph)) {
         splitted = ZerlegeZeile(aktparamgraph, " =");
+        if (splitted.empty()) continue;
+
+        if (autoTimerSection && splitted.size() > 1) {
+            if (toUpper(splitted[0]) == "SYNCHRONIZETOCLOCK") {
+                SynchronizeToClock = alphanumericToBoolean(splitted[1]);
+            }
+            if (toUpper(splitted[0]) == "TIMEOFFSETSECONDS") {
+                char *end = nullptr;
+                long offset = std::strtol(splitted[1].c_str(), &end, 10);
+                if (end != splitted[1].c_str() && *end == '\0' && offset >= 0 && offset <= 59) {
+                    TimeOffsetSeconds = static_cast<int>(offset);
+                } else {
+                    TimeOffsetSeconds = 0;
+                    LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Invalid TimeOffsetSeconds; using 0 (allowed 0..59)");
+                }
+            }
+        }
 
         if ((toUpper(splitted[0]) == "INTERVAL") && (splitted.size() > 1)) {
             if (isStringNumeric(splitted[1])) {

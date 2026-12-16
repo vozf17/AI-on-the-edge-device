@@ -267,7 +267,9 @@ function ParseConfig() {
     category[catname]["found"] = false;
     param[catname] = new Object();
     //ParamAddValue(param, catname, "AutoStart");
-    ParamAddValue(param, catname, "Interval");     
+    ParamAddValue(param, catname, "Interval");
+    ParamAddValue(param, catname, "SynchronizeToClock");
+    ParamAddValue(param, catname, "TimeOffsetSeconds");
 
     var catname = "DataLogging";
     category[catname] = new Object();
@@ -347,6 +349,15 @@ function ParseConfig() {
         param["DataLogging"]["DataFilesRetention"]["found"] = true;
         param["DataLogging"]["DataFilesRetention"]["enabled"] = true;
         param["DataLogging"]["DataFilesRetention"]["value1"] = "3";
+    }
+
+    // Older config.ini files do not contain clock-aligned timer fields.
+    for (const [key, value] of [["SynchronizeToClock", "false"], ["TimeOffsetSeconds", "0"]]) {
+        if (!param["AutoTimer"][key]["found"] || !param["AutoTimer"][key]["enabled"]) {
+            param["AutoTimer"][key]["found"] = true;
+            param["AutoTimer"][key]["enabled"] = true;
+            param["AutoTimer"][key]["value1"] = value;
+        }
     }
 
     // Downward compatibility: Create RSSIThreshold if not available

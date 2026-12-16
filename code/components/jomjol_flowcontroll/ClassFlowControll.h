@@ -38,6 +38,8 @@ protected:
 
 	bool AutoStart;
 	float AutoInterval;
+	bool SynchronizeToClock = false;
+	int TimeOffsetSeconds = 0;
 	void SetInitialParameter(void);	
 	std::string aktstatusWithTime;
 	std::string aktstatus;
@@ -75,6 +77,8 @@ public:
 
 	bool getIsAutoStart();
 	void setAutoStartInterval(long &_interval);
+	bool getSynchronizeToClock() const { return SynchronizeToClock; }
+	int getTimeOffsetSeconds() const { return TimeOffsetSeconds; }
 
 	std::string getActStatusWithTime();
 	std::string getActStatus();

@@ -130,6 +130,7 @@ void task_UnityTesting(void *pvParameter)
         RUN_TEST(test_analogToDigit_Transition);
         printf("---------------------------------------------------------------------------\n");
         RUN_TEST(test_analogToDigit_ContinuousLastDigit);
+        RUN_TEST(test_analogPhaseCorrection);
         printf("---------------------------------------------------------------------------\n");
 
         RUN_TEST(test_doFlowPP);

@@ -1,4 +1,6 @@
 #include "ClassFlowPostProcessing.h"
+#include "AnalogPhaseCorrection.h"
+#include <cstdlib>
 #include "ClassFlowTakeImage.h"
 #include "ClassLogFile.h"
 
@@ -474,6 +476,23 @@ void ClassFlowPostProcessing::handleContinuousLastDigit(string _decsep, string _
     }
 }
 
+void ClassFlowPostProcessing::handleAnalogPhaseOffset(string _decsep, string _value) {
+    const size_t dot = _decsep.find('.');
+    const string name = dot == string::npos ? "default" : _decsep.substr(0, dot);
+    char* end = nullptr;
+    const char* start = _value.c_str();
+    const float offset = std::strtof(start, &end);
+    const bool valid = end != start && *end == '\0' && AnalogPhaseCorrection::isEnabled(offset);
+    for (auto* number : NUMBERS) {
+        if (name == "default" || number->name == name) {
+            number->AnalogPhaseOffset = valid ? offset : AnalogPhaseCorrection::Disabled;
+        }
+    }
+    if (!valid) {
+        LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Invalid AnalogPhaseOffset; correction disabled");
+    }
+}
+
 void ClassFlowPostProcessing::handleMaxRateType(string _decsep, string _value) {
     string _digit, _decpos;
     int _pospunkt = _decsep.find_first_of(".");
@@ -647,6 +666,10 @@ bool ClassFlowPostProcessing::ReadParameter(FILE* pfile, string& aktparamgraph) 
             handleContinuousLastDigit(splitted[0], splitted[1]);
         }
 
+        if ((toUpper(_param) == "ANALOGPHASEOFFSET") && (splitted.size() > 1)) {
+            handleAnalogPhaseOffset(splitted[0], splitted[1]);
+        }
+
         if ((toUpper(_param) == "PREVALUEAGESTARTUP") && (splitted.size() > 1)) {
             if (isStringNumeric(splitted[1])) {
                 PreValueAgeStartup = std::stoi(splitted[1]);
@@ -722,6 +745,7 @@ void ClassFlowPostProcessing::InitNUMBERS() {
         _number->isExtendedResolution = false;
         _number->AnalogToDigitTransitionStart=9.2;
         _number->ContinuousLastDigit = false;
+        _number->AnalogPhaseOffset = AnalogPhaseCorrection::Disabled;
         _number->ChangeRateThreshold = 2;
 
         _number->Value = 0; // last value read out, incl. corrections
@@ -820,7 +844,10 @@ bool ClassFlowPostProcessing::doFlow(string zwtime) {
         int previous_value = -1;
 
         if (NUMBERS[j]->analog_roi) {
-            NUMBERS[j]->ReturnRawValue = flowAnalog->getReadout(j, NUMBERS[j]->isExtendedResolution);
+            NUMBERS[j]->ReturnRawValue = flowAnalog->getReadout(j, NUMBERS[j]->isExtendedResolution,
+                -1, -1, NUMBERS[j]->AnalogToDigitTransitionStart,
+                NUMBERS[j]->ContinuousLastDigit && NUMBERS[j]->digit_roi != nullptr,
+                NUMBERS[j]->AnalogPhaseOffset);
 			
             if (NUMBERS[j]->ReturnRawValue.length() > 0) {
                 char zw = NUMBERS[j]->ReturnRawValue[0];

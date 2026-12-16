@@ -171,6 +171,7 @@ function ParseConfig() {
     ParamAddValue(param, catname, "DecimalShift", 1, true, "0");
     ParamAddValue(param, catname, "AnalogToDigitTransitionStart", 1, true, "9.2");
     ParamAddValue(param, catname, "ContinuousLastDigit", 1, true, "false");
+    ParamAddValue(param, catname, "AnalogPhaseOffset", 1, true, "0.20");
     ParamAddValue(param, catname, "ChangeRateThreshold", 1, true, "2");
     // ParamAddValue(param, catname, "PreValueUse", 1, true, "true");
     ParamAddValue(param, catname, "PreValueUse");
@@ -358,6 +359,12 @@ function ParseConfig() {
     // Downward compatibility: Create ContinuousLastDigit for each number if not available.
     // It has no enable checkbox, so a parameter missing in the config would stay locked in the UI.
     for (var _num in NUMBERS) {
+        var phase = NUMBERS[_num]["PostProcessing"]["AnalogPhaseOffset"];
+        if (!phase["found"]) {
+            phase["found"] = true;
+            phase["enabled"] = false;
+            phase["value1"] = "0.20";
+        }
         if (NUMBERS[_num]["PostProcessing"]["ContinuousLastDigit"]["found"] == false) {
             NUMBERS[_num]["PostProcessing"]["ContinuousLastDigit"]["found"] = true;
             NUMBERS[_num]["PostProcessing"]["ContinuousLastDigit"]["enabled"] = true;

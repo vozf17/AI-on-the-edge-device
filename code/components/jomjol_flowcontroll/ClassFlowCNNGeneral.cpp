@@ -1,4 +1,5 @@
 #include "ClassFlowCNNGeneral.h"
+#include "AnalogPhaseCorrection.h"
 
 #include <math.h>
 #include <iomanip> 
@@ -37,7 +38,7 @@ ClassFlowCNNGeneral::ClassFlowCNNGeneral(ClassFlowAlignment *_flowalign, t_CNNTy
     imagesRetention = 5;
 }
 
-string ClassFlowCNNGeneral::getReadout(int _analog = 0, bool _extendedResolution, int prev, float _before_narrow_Analog, float AnalogToDigitTransitionStart, bool ContinuousLastDigit) {
+string ClassFlowCNNGeneral::getReadout(int _analog = 0, bool _extendedResolution, int prev, float _before_narrow_Analog, float AnalogToDigitTransitionStart, bool ContinuousLastDigit, float AnalogPhaseOffset) {
     string result = "";    
 
     if (GENERAL[_analog]->ROI.size() == 0) {
@@ -59,7 +60,23 @@ string ClassFlowCNNGeneral::getReadout(int _analog = 0, bool _extendedResolution
         }
 
         for (int i = GENERAL[_analog]->ROI.size() - 2; i >= 0; --i) {
-            prev = PointerEvalAnalogNew(GENERAL[_analog]->ROI[i]->result_float, prev);
+            // Opt-in for exactly two analog pointers on a continuous-drum meter.
+            // Keep the lower pointer and the legacy path untouched.
+            int phaseResult = -1;
+            if (ContinuousLastDigit && GENERAL[_analog]->ROI.size() == 2) {
+                phaseResult = AnalogPhaseCorrection::evaluate(
+                    GENERAL[_analog]->ROI[i]->result_float,
+                    GENERAL[_analog]->ROI[i + 1]->result_float, AnalogPhaseOffset);
+            }
+            if (phaseResult >= 0) {
+                LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "AnalogPhaseCorrection - result=" +
+                    std::to_string(phaseResult) + " upper=" + std::to_string(GENERAL[_analog]->ROI[i]->result_float) +
+                    " lower=" + std::to_string(GENERAL[_analog]->ROI[i + 1]->result_float) +
+                    " offset=" + std::to_string(AnalogPhaseOffset));
+                prev = phaseResult;
+            } else {
+                prev = PointerEvalAnalogNew(GENERAL[_analog]->ROI[i]->result_float, prev);
+            }
             result = std::to_string(prev) + result;
         }
         return result;

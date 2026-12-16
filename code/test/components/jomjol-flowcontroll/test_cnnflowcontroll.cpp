@@ -1,5 +1,6 @@
 #include <unity.h>
 #include <ClassFlowCNNGeneral.h>
+#include <AnalogPhaseCorrection.h>
 
 class UnderTestCNN : public ClassFlowCNNGeneral {
     public:
@@ -122,3 +123,22 @@ void test_ZeigerEvalHybrid() {
 
 }
 
+
+// T-FLOW samples: the proposed corrections are hypotheses until field validation.
+void test_analogPhaseCorrection() {
+    using AnalogPhaseCorrection::evaluate;
+    TEST_ASSERT_EQUAL_INT(5, evaluate(5.3f, 2.8f, 0.20f)); // 09:05, normal
+    TEST_ASSERT_EQUAL_INT(6, evaluate(7.1f, 9.0f, 0.20f)); // 09:06, normal
+    TEST_ASSERT_EQUAL_INT(8, evaluate(9.1f, 6.5f, 0.20f)); // 09:07, proposed
+    TEST_ASSERT_EQUAL_INT(0, evaluate(0.9f, 3.9f, 0.20f)); // 09:08, proposed
+    TEST_ASSERT_EQUAL_INT(2, evaluate(3.0f, 6.1f, 0.20f)); // 08:33
+    TEST_ASSERT_EQUAL_INT(9, evaluate(10.0f, 3.7f, 0.20f)); // 08:37, wrap
+    TEST_ASSERT_EQUAL_INT(9, evaluate(0.1f, 4.5f, 0.20f)); // 08:43, wrap
+    TEST_ASSERT_EQUAL_INT(0, evaluate(0.0f, 2.7f, 0.20f)); // unresolved at this offset
+    TEST_ASSERT_EQUAL_INT(9, evaluate(0.0f, 2.7f, 0.25f));
+    TEST_ASSERT_EQUAL_INT(-1, evaluate(-1.0f, 2.0f, 0.20f));
+    TEST_ASSERT_EQUAL_INT(-1, evaluate(1.0f, -1.0f, 0.20f));
+    TEST_ASSERT_EQUAL_INT(-1, evaluate(1.0f, 2.0f, AnalogPhaseCorrection::Disabled));
+    TEST_ASSERT_EQUAL_INT(-1, evaluate(1.0f, 2.0f, 0.50f));
+    TEST_ASSERT_EQUAL_INT(-1, evaluate(NAN, 2.0f, 0.20f));
+}
